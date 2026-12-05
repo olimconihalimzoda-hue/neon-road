@@ -11,6 +11,9 @@ const PICKUP_COUNT := 6
 const TRAFFIC_SPEED := 17.0
 const MIN_SPEED := 24.0
 const STREAKS := 14
+const MODEL_SCALE := 1.3
+const TEX_FILES := ["", "car_tex_yellow", "car_tex_cyan", "car_tex_purple"]
+const RECOLOR_KINDS := ["sedan", "hatch", "suv", "suvl", "sport", "van", "truck"]
 
 var save: Dictionary = {
 	"record": 0, "coins": 0, "mission": 0,
@@ -49,6 +52,13 @@ var M: Dictionary = {}
 var pal_build: Array = []
 var pal_glow: Array = []
 var night_mode := true
+var player_w := 1.8
+var player_l := 3.8
+var flames: Array = []
+var burst: GPUParticles3D
+var tex_mats: Dictionary = {}
+var showroom := true
+var showroom_t := 0.0
 
 # состояние игры
 var running := false
@@ -87,15 +97,23 @@ var mission_lbl: Label
 var coins_lbl: Label
 var toast: Label
 var flash: ColorRect
-var menu_panel: PanelContainer
+var menu_root: Control
+var tab_panels: Dictionary = {}
+var nav_buttons: Dictionary = {}
+var cur_tab := "home"
+var coins_chip: Label
 var title_lbl: Label
 var result_lbl: Label
-var stats_lbl: Label
+var home_stats: Label
 var track_lbl: Label
-var car_lbl: Label
-var car_info_lbl: Label
+var garage_name: Label
+var garage_bars: Array = []
 var car_btn: Button
+var up_bar: ProgressBar
+var up_lvl_lbl: Label
+var up_info: Label
 var turbo_btn: Button
+var track_btns: Array = []
 var snd_btn: Button
 var gfx_btn: Button
 var menu_msg: Label
@@ -203,22 +221,29 @@ func _init_data() -> void:
 	]
 
 	CARS = [
-		{"name": "Оранж", "color": Color(1.0, 0.45, 0.0), "price": 0, "top": 0.0, "steer": 11.0, "acc": 22.0},
-		{"name": "Жёлтый спорт", "color": Color(1.0, 0.85, 0.05), "price": 500, "top": 4.0, "steer": 11.5, "acc": 26.0},
-		{"name": "Купе", "color": Color(0.1, 0.8, 1.0), "price": 900, "top": 3.0, "steer": 14.0, "acc": 24.0},
-		{"name": "Гиперкар", "color": Color(0.7, 0.2, 1.0), "price": 1800, "top": 9.0, "steer": 13.0, "acc": 32.0},
+		{"name": "Оранж (формула)", "color": Color(1.0, 0.45, 0.0), "price": 0, "top": 0.0, "steer": 11.0, "acc": 22.0, "model": "race", "tex": 0, "w": 1.56, "l": 3.33},
+		{"name": "Жёлтый спорт", "color": Color(1.0, 0.85, 0.05), "price": 500, "top": 4.0, "steer": 11.5, "acc": 26.0, "model": "sedan-sports", "tex": 1, "w": 1.7, "l": 3.3},
+		{"name": "Голубое купе", "color": Color(0.1, 0.8, 1.0), "price": 900, "top": 3.0, "steer": 14.0, "acc": 24.0, "model": "hatchback-sports", "tex": 2, "w": 1.7, "l": 3.7},
+		{"name": "Гиперкар", "color": Color(0.7, 0.2, 1.0), "price": 1800, "top": 9.0, "steer": 13.0, "acc": 32.0, "model": "race-future", "tex": 3, "w": 1.56, "l": 3.46},
 	]
 
 	VEHICLES = {
-		"sedan": {"w": 1.8, "l": 3.8},
-		"hatch": {"w": 1.7, "l": 3.3},
-		"suv": {"w": 2.0, "l": 4.3},
-		"van": {"w": 2.0, "l": 5.2},
-		"truck": {"w": 2.3, "l": 7.5},
-		"sport": {"w": 1.85, "l": 4.0},
-		"player": {"w": 1.8, "l": 3.8},
+		"sedan": {"model": "sedan", "w": 1.95, "l": 3.3},
+		"hatch": {"model": "hatchback-sports", "w": 1.7, "l": 3.7},
+		"suv": {"model": "suv", "w": 1.95, "l": 3.3},
+		"suvl": {"model": "suv-luxury", "w": 1.95, "l": 3.7},
+		"van": {"model": "van", "w": 1.95, "l": 3.6},
+		"truck": {"model": "truck", "w": 1.95, "l": 3.8},
+		"delivery": {"model": "delivery", "w": 1.95, "l": 4.2},
+		"taxi": {"model": "taxi", "w": 1.95, "l": 3.6},
+		"police": {"model": "police", "w": 1.95, "l": 3.8},
+		"ambulance": {"model": "ambulance", "w": 1.95, "l": 4.2},
+		"firetruck": {"model": "firetruck", "w": 1.95, "l": 4.4},
+		"garbage": {"model": "garbage-truck", "w": 2.1, "l": 4.5},
+		"sport": {"model": "sedan-sports", "w": 1.7, "l": 3.3},
+		"player": {"model": "race", "w": 1.8, "l": 3.8},
 	}
-	TRAFFIC_KINDS = ["sedan", "sedan", "sedan", "sedan", "hatch", "hatch", "hatch", "suv", "suv", "suv", "van", "van", "truck", "truck", "sport", "sport"]
+	TRAFFIC_KINDS = ["sedan", "sedan", "sedan", "sedan", "hatch", "hatch", "suv", "suv", "suvl", "van", "van", "truck", "delivery", "delivery", "taxi", "taxi", "police", "ambulance", "firetruck", "garbage", "sport", "sport"]
 	PICK_KINDS = ["coin", "coin", "coin", "coin", "coin", "coin", "coin", "coin", "coin", "nitro", "nitro", "nitro", "nitro", "nitro", "shield", "shield", "x2", "x2", "mega"]
 
 
@@ -411,11 +436,25 @@ func _build_player(ci: int) -> void:
 		player.queue_free()
 	var c: Dictionary = CARS[ci]
 	var col: Color = c.color
-	player = _make_vehicle("player", col, ci > 0, true)
-	player.position = Vector3(LANES[2], 0, 0)
+	var mv: Node3D = _model_vehicle(str(c.model), int(c.tex))
+	if mv != null:
+		player = mv
+		player_w = float(c.w)
+		player_l = float(c.l)
+	else:
+		player = _make_vehicle("player", col, ci > 0, true)
+		player_w = 1.8
+		player_l = 3.8
+	player.position = Vector3(0.0 if showroom else float(LANES[2]), 0, 0)
 	add_child(player)
 	player_wheels = player.get_meta("wheels")
-	_box(player, Vector3(1.6, 0.03, 3.4), Vector3(0, 0.1, 0), _mat(col, 4.0))
+	_box(player, Vector3(player_w - 0.2, 0.03, player_l - 0.4), Vector3(0, 0.1, 0), _mat(col, 4.0))
+	flames = []
+	for fx in [-0.4, 0.4]:
+		var fl := _make_flame()
+		fl.position = Vector3(fx, 0.5, player_l / 2.0)
+		player.add_child(fl)
+		flames.append(fl)
 
 	shield_mi = MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -443,6 +482,102 @@ func _build_player(ci: int) -> void:
 	head_spot.light_color = Color(1.0, 0.95, 0.8)
 	player.add_child(head_spot)
 	_apply_quality()
+
+
+func _model_vehicle(model_name: String, tex_idx: int) -> Node3D:
+	var path := "res://car_%s.glb" % model_name
+	if not ResourceLoader.exists(path):
+		return null
+	var ps = load(path)
+	if not (ps is PackedScene):
+		return null
+	var inst: Node3D = ps.instantiate()
+	inst.rotation_degrees.y = 180.0
+	inst.scale = Vector3.ONE * MODEL_SCALE
+	var holder := Node3D.new()
+	holder.add_child(inst)
+	var wheels: Array = []
+	_collect_wheels(inst, wheels)
+	holder.set_meta("wheels", wheels)
+	if tex_idx > 0:
+		var m := _tex_mat(tex_idx)
+		if m != null:
+			_apply_mat(inst, m)
+	return holder
+
+
+func _collect_wheels(n: Node, out: Array) -> void:
+	for c in n.get_children():
+		if str(c.name).begins_with("wheel"):
+			out.append(c)
+		_collect_wheels(c, out)
+
+
+func _apply_mat(n: Node, mat: Material) -> void:
+	if n is MeshInstance3D:
+		(n as MeshInstance3D).material_override = mat
+	for c in n.get_children():
+		_apply_mat(c, mat)
+
+
+func _tex_mat(idx: int) -> StandardMaterial3D:
+	if tex_mats.has(idx):
+		return tex_mats[idx]
+	var path := "res://%s.png" % TEX_FILES[idx]
+	if not ResourceLoader.exists(path):
+		return null
+	var tex = load(path)
+	if not (tex is Texture2D):
+		return null
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.roughness = 0.8
+	m.metallic = 0.0
+	tex_mats[idx] = m
+	return m
+
+
+func _fx_ramp(c0: Color, c1: Color, c2: Color) -> GradientTexture1D:
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.4, 1.0])
+	g.colors = PackedColorArray([c0, c1, c2])
+	var gt := GradientTexture1D.new()
+	gt.gradient = g
+	return gt
+
+
+func _fx_mesh(r: float) -> SphereMesh:
+	var m := SphereMesh.new()
+	m.radius = r
+	m.height = r * 2.0
+	m.radial_segments = 6
+	m.rings = 3
+	var mm := StandardMaterial3D.new()
+	mm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mm.vertex_color_use_as_albedo = true
+	mm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.material = mm
+	return m
+
+
+func _make_flame() -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = 40
+	p.lifetime = 0.4
+	p.emitting = false
+	p.visibility_aabb = AABB(Vector3(-6, -3, -6), Vector3(12, 6, 30))
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, 0.1, 1)
+	pm.spread = 8.0
+	pm.initial_velocity_min = 14.0
+	pm.initial_velocity_max = 20.0
+	pm.gravity = Vector3.ZERO
+	pm.scale_min = 0.6
+	pm.scale_max = 1.2
+	pm.color_ramp = _fx_ramp(Color(1.0, 0.9, 0.4, 1.0), Color(1.0, 0.3, 0.05, 0.8), Color(0.2, 0.05, 0.0, 0.0))
+	p.process_material = pm
+	p.draw_pass_1 = _fx_mesh(0.12)
+	return p
 
 
 func _pick_kind() -> String:
@@ -557,6 +692,26 @@ func _build_world() -> void:
 	snow.position = Vector3(0, 14, -22)
 	snow.emitting = false
 	add_child(snow)
+
+	burst = GPUParticles3D.new()
+	burst.amount = 70
+	burst.lifetime = 0.9
+	burst.one_shot = true
+	burst.explosiveness = 1.0
+	burst.emitting = false
+	burst.visibility_aabb = AABB(Vector3(-20, -5, -20), Vector3(40, 30, 40))
+	var bpm := ParticleProcessMaterial.new()
+	bpm.direction = Vector3(0, 1, 0)
+	bpm.spread = 180.0
+	bpm.initial_velocity_min = 6.0
+	bpm.initial_velocity_max = 14.0
+	bpm.gravity = Vector3(0, -12, 0)
+	bpm.scale_min = 0.6
+	bpm.scale_max = 1.6
+	bpm.color_ramp = _fx_ramp(Color(1.0, 0.95, 0.5, 1.0), Color(1.0, 0.35, 0.05, 0.9), Color(0.15, 0.1, 0.1, 0.0))
+	burst.process_material = bpm
+	burst.draw_pass_1 = _fx_mesh(0.18)
+	add_child(burst)
 
 	camera = Camera3D.new()
 	camera.position = Vector3(0, 4.2, 8.5)
@@ -878,87 +1033,7 @@ func _build_ui() -> void:
 	_touch_button(hud, "brake", "ТОРМОЗ", Vector2(1, 1), Vector2(-370, -190))
 	_touch_button(hud, "nitro", "НИТРО", Vector2(1, 1), Vector2(-190, -190))
 
-	menu_panel = PanelContainer.new()
-	var psb := StyleBoxFlat.new()
-	psb.bg_color = Color(0.02, 0.02, 0.08, 0.8)
-	psb.set_corner_radius_all(18)
-	psb.set_border_width_all(3)
-	psb.border_color = Color(0.0, 0.9, 1.0, 0.8)
-	psb.set_content_margin_all(20)
-	menu_panel.add_theme_stylebox_override("panel", psb)
-	menu_panel.custom_minimum_size = Vector2(840, 0)
-	root_ui.add_child(menu_panel)
-	menu_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	menu_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	menu_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 8)
-	menu_panel.add_child(vb)
-
-	title_lbl = _label("НЕОНОВАЯ ТРАССА", 46, Color(0.4, 1, 1))
-	vb.add_child(title_lbl)
-	result_lbl = _label("", 28, Color(1, 0.9, 0.3))
-	vb.add_child(result_lbl)
-	stats_lbl = _label("", 26)
-	vb.add_child(stats_lbl)
-
-	var track_row := HBoxContainer.new()
-	track_row.add_theme_constant_override("separation", 10)
-	var prev_t_btn := _btn("<", 30, Vector2(90, 60))
-	prev_t_btn.pressed.connect(_cycle_theme.bind(-1))
-	track_lbl = _label("", 28)
-	track_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	track_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var next_t_btn := _btn(">", 30, Vector2(90, 60))
-	next_t_btn.pressed.connect(_cycle_theme.bind(1))
-	track_row.add_child(prev_t_btn)
-	track_row.add_child(track_lbl)
-	track_row.add_child(next_t_btn)
-	vb.add_child(track_row)
-
-	var car_row := HBoxContainer.new()
-	car_row.add_theme_constant_override("separation", 10)
-	var prev_c_btn := _btn("<", 30, Vector2(90, 60))
-	prev_c_btn.pressed.connect(_cycle_car.bind(-1))
-	car_lbl = _label("", 28)
-	car_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	car_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var next_c_btn := _btn(">", 30, Vector2(90, 60))
-	next_c_btn.pressed.connect(_cycle_car.bind(1))
-	car_btn = _btn("", 24, Vector2(220, 60), Color(0.35, 0.2, 0.55, 0.95))
-	car_btn.pressed.connect(_car_action)
-	car_row.add_child(prev_c_btn)
-	car_row.add_child(car_lbl)
-	car_row.add_child(next_c_btn)
-	car_row.add_child(car_btn)
-	vb.add_child(car_row)
-
-	car_info_lbl = _label("", 22, Color(0.8, 0.85, 1))
-	vb.add_child(car_info_lbl)
-
-	turbo_btn = _btn("", 26, Vector2(0, 60), Color(0.1, 0.3, 0.5, 0.95))
-	turbo_btn.pressed.connect(_upgrade_turbo)
-	vb.add_child(turbo_btn)
-
-	var start := _btn("СТАРТ", 42, Vector2(0, 84), Color(0.0, 0.5, 0.3, 0.95))
-	start.pressed.connect(_start)
-	vb.add_child(start)
-
-	var br := HBoxContainer.new()
-	br.add_theme_constant_override("separation", 10)
-	snd_btn = _btn("", 24, Vector2(0, 54))
-	snd_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	snd_btn.pressed.connect(_toggle_sound)
-	gfx_btn = _btn("", 24, Vector2(0, 54))
-	gfx_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	gfx_btn.pressed.connect(_toggle_gfx)
-	br.add_child(snd_btn)
-	br.add_child(gfx_btn)
-	vb.add_child(br)
-
-	menu_msg = _label("", 24, Color(1, 0.8, 0.3))
-	vb.add_child(menu_msg)
+	_build_menu()
 
 
 # Кнопки на TouchScreenButton поддерживают несколько пальцев сразу.
@@ -1007,22 +1082,288 @@ func _toast(text: String, color: Color, secs := 1.6) -> void:
 	toast_t = secs
 
 
+func _glass(alpha := 0.82) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.03, 0.04, 0.12, alpha)
+	sb.set_corner_radius_all(18)
+	sb.set_border_width_all(2)
+	sb.border_color = Color(0.0, 0.9, 1.0, 0.55)
+	sb.shadow_size = 14
+	sb.shadow_color = Color(0.0, 0.8, 1.0, 0.18)
+	sb.set_content_margin_all(18)
+	return sb
+
+
+func _bar(col: Color) -> ProgressBar:
+	var b := ProgressBar.new()
+	b.max_value = 100.0
+	b.show_percentage = false
+	b.custom_minimum_size = Vector2(0, 20)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(1, 1, 1, 0.12)
+	bg.set_corner_radius_all(8)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = col
+	fill.set_corner_radius_all(8)
+	b.add_theme_stylebox_override("background", bg)
+	b.add_theme_stylebox_override("fill", fill)
+	return b
+
+
+func _place_br(c: Control, right: float, bottom: float, w: float, h: float) -> void:
+	c.anchor_left = 1.0
+	c.anchor_right = 1.0
+	c.anchor_top = 1.0
+	c.anchor_bottom = 1.0
+	c.offset_right = -right
+	c.offset_left = -right - w
+	c.offset_bottom = -bottom
+	c.offset_top = -bottom - h
+
+
+func _side_panel(title: String) -> VBoxContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", _glass())
+	p.anchor_left = 0.0
+	p.anchor_right = 0.0
+	p.anchor_top = 0.0
+	p.anchor_bottom = 0.0
+	p.offset_left = 30.0
+	p.offset_top = 100.0
+	p.offset_right = 530.0
+	p.offset_bottom = 100.0
+	menu_root.add_child(p)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 14)
+	p.add_child(vb)
+	var t := _label(title, 40, Color(0.4, 1.0, 1.0))
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	vb.add_child(t)
+	return vb
+
+
+func _build_menu() -> void:
+	menu_root = Control.new()
+	menu_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root_ui.add_child(menu_root)
+
+	# верхняя панель
+	var top := PanelContainer.new()
+	var tsb := _glass(0.7)
+	tsb.set_content_margin_all(10)
+	top.add_theme_stylebox_override("panel", tsb)
+	menu_root.add_child(top)
+	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	top.offset_left = 20.0
+	top.offset_right = -20.0
+	top.offset_top = 12.0
+	top.offset_bottom = 80.0
+	var th := HBoxContainer.new()
+	top.add_child(th)
+	var badge := _label("NEON ROAD", 30, Color(1.0, 0.3, 0.8))
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	th.add_child(badge)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	th.add_child(spacer)
+	coins_chip = _label("", 30, Color(1.0, 0.85, 0.2))
+	coins_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	th.add_child(coins_chip)
+
+	# нижняя панель вкладок
+	var nav := PanelContainer.new()
+	var nsb := _glass(0.9)
+	nsb.set_content_margin_all(8)
+	nav.add_theme_stylebox_override("panel", nsb)
+	menu_root.add_child(nav)
+	nav.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	nav.offset_left = 20.0
+	nav.offset_right = -20.0
+	nav.offset_top = -100.0
+	nav.offset_bottom = -12.0
+	var nh := HBoxContainer.new()
+	nh.add_theme_constant_override("separation", 8)
+	nav.add_child(nh)
+	var tabs := [["home", "ГЛАВНАЯ"], ["garage", "ГАРАЖ"], ["turbo", "ТУРБО"], ["tracks", "ДОРОГИ"], ["settings", "НАСТРОЙКИ"]]
+	for tb in tabs:
+		var nb := _btn(str(tb[1]), 26, Vector2(0, 68))
+		nb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nb.pressed.connect(_set_tab.bind(str(tb[0])))
+		nh.add_child(nb)
+		nav_buttons[str(tb[0])] = nb
+
+	menu_msg = _label("", 26, Color(1.0, 0.85, 0.3))
+	menu_root.add_child(menu_msg)
+	menu_msg.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	menu_msg.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	menu_msg.offset_top = -150.0
+	menu_msg.offset_bottom = -112.0
+
+	# --- главная ---
+	var home := Control.new()
+	home.set_anchors_preset(Control.PRESET_FULL_RECT)
+	home.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_root.add_child(home)
+	tab_panels["home"] = home
+	var hv := VBoxContainer.new()
+	hv.position = Vector2(40, 100)
+	hv.add_theme_constant_override("separation", 6)
+	home.add_child(hv)
+	title_lbl = _label("НЕОНОВАЯ\nТРАССА", 64, Color(0.4, 1.0, 1.0))
+	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	hv.add_child(title_lbl)
+	result_lbl = _label("", 28, Color(1.0, 0.9, 0.3))
+	result_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	hv.add_child(result_lbl)
+	home_stats = _label("", 28)
+	home_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	hv.add_child(home_stats)
+
+	var play := _btn("ИГРАТЬ", 56, Vector2(380, 110), Color(0.0, 0.62, 0.32, 1.0))
+	play.pressed.connect(_start)
+	home.add_child(play)
+	_place_br(play, 40.0, 126.0, 380.0, 110.0)
+
+	var trow := HBoxContainer.new()
+	trow.add_theme_constant_override("separation", 8)
+	home.add_child(trow)
+	_place_br(trow, 40.0, 250.0, 380.0, 64.0)
+	var pt := _btn("<", 30, Vector2(70, 60))
+	pt.pressed.connect(_cycle_theme.bind(-1))
+	track_lbl = _label("", 24)
+	track_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	track_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var nt := _btn(">", 30, Vector2(70, 60))
+	nt.pressed.connect(_cycle_theme.bind(1))
+	trow.add_child(pt)
+	trow.add_child(track_lbl)
+	trow.add_child(nt)
+
+	# --- гараж ---
+	var gv := _side_panel("ГАРАЖ")
+	tab_panels["garage"] = gv.get_parent()
+	var grow := HBoxContainer.new()
+	grow.add_theme_constant_override("separation", 8)
+	var pc := _btn("<", 30, Vector2(80, 64))
+	pc.pressed.connect(_cycle_car.bind(-1))
+	garage_name = _label("", 30)
+	garage_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	garage_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var nc := _btn(">", 30, Vector2(80, 64))
+	nc.pressed.connect(_cycle_car.bind(1))
+	grow.add_child(pc)
+	grow.add_child(garage_name)
+	grow.add_child(nc)
+	gv.add_child(grow)
+	var bar_defs := [["Скорость", Color(0.0, 0.9, 1.0)], ["Управление", Color(1.0, 0.3, 0.8)], ["Разгон", Color(1.0, 0.85, 0.2)]]
+	garage_bars = []
+	for bd in bar_defs:
+		var row := HBoxContainer.new()
+		var nl := _label(str(bd[0]), 24)
+		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		nl.custom_minimum_size = Vector2(170, 0)
+		row.add_child(nl)
+		var pb := _bar(bd[1])
+		row.add_child(pb)
+		garage_bars.append(pb)
+		gv.add_child(row)
+	car_btn = _btn("", 30, Vector2(0, 70), Color(0.35, 0.2, 0.55, 0.98))
+	car_btn.pressed.connect(_car_action)
+	gv.add_child(car_btn)
+
+	# --- турбо ---
+	var uv := _side_panel("ТУРБО")
+	tab_panels["turbo"] = uv.get_parent()
+	up_lvl_lbl = _label("", 34, Color(1.0, 0.85, 0.2))
+	up_lvl_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	uv.add_child(up_lvl_lbl)
+	up_bar = _bar(Color(0.2, 0.7, 1.0))
+	uv.add_child(up_bar)
+	up_info = _label("", 24)
+	up_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	uv.add_child(up_info)
+	turbo_btn = _btn("", 28, Vector2(0, 70), Color(0.1, 0.3, 0.5, 0.98))
+	turbo_btn.pressed.connect(_upgrade_turbo)
+	uv.add_child(turbo_btn)
+
+	# --- дороги ---
+	var rv := _side_panel("ДОРОГИ")
+	tab_panels["tracks"] = rv.get_parent()
+	track_btns = []
+	for i in THEMES.size():
+		var tbn := _btn(str(THEMES[i].name), 26, Vector2(0, 66))
+		tbn.pressed.connect(_select_theme.bind(i))
+		rv.add_child(tbn)
+		track_btns.append(tbn)
+
+	# --- настройки ---
+	var sv := _side_panel("НАСТРОЙКИ")
+	tab_panels["settings"] = sv.get_parent()
+	snd_btn = _btn("", 28, Vector2(0, 68))
+	snd_btn.pressed.connect(_toggle_sound)
+	sv.add_child(snd_btn)
+	gfx_btn = _btn("", 28, Vector2(0, 68))
+	gfx_btn.pressed.connect(_toggle_gfx)
+	sv.add_child(gfx_btn)
+	var credit := _label("Модели машин: Kenney (CC0)", 22, Color(0.7, 0.8, 1.0))
+	credit.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	sv.add_child(credit)
+
+
+func _set_tab(key: String) -> void:
+	cur_tab = key
+	if key != "garage" and view_car != int(save.car):
+		view_car = int(save.car)
+		_build_player(view_car)
+	for k in tab_panels:
+		tab_panels[k].visible = (k == key)
+	for k in nav_buttons:
+		var col := Color(0.0, 0.5, 0.7, 0.98) if k == key else Color(0.06, 0.08, 0.18, 0.92)
+		_style_btn(nav_buttons[k], col)
+	menu_msg.text = ""
+	_sfx("click")
+	_refresh_menu()
+
+
+func _select_theme(i: int) -> void:
+	save["theme"] = i
+	_apply_theme(i)
+	_sfx("click")
+	_save()
+	_refresh_menu()
+
+
 func _refresh_menu() -> void:
 	var t: Dictionary = THEMES[int(save.theme)]
-	stats_lbl.text = "Рекорд: %d   •   Монеты: %d   •   Миссия №%d" % [int(save.record), int(save.coins), int(save.mission) + 1]
+	coins_chip.text = "Монеты: %d" % int(save.coins)
+	var cur: Dictionary = CARS[int(save.car)]
+	home_stats.text = "Рекорд: %d\nМиссия №%d\nМашина: %s" % [int(save.record), int(save.mission) + 1, str(cur.name)]
 	track_lbl.text = str(t.name)
 	var c: Dictionary = CARS[view_car]
-	car_lbl.text = str(c.name)
-	car_info_lbl.text = "Макс. скорость +%d км/ч   •   Управление %d   •   Разгон %d" % [int(float(c.top) * 3.6), int(c.steer), int(c.acc)]
+	garage_name.text = str(c.name)
+	garage_bars[0].value = (38.0 + float(c.top)) / 50.0 * 100.0
+	garage_bars[1].value = float(c.steer) / 15.0 * 100.0
+	garage_bars[2].value = float(c.acc) / 34.0 * 100.0
 	if save.owned[view_car]:
 		car_btn.text = "ВЫБРАНА" if int(save.car) == view_car else "ВЫБРАТЬ"
 	else:
 		car_btn.text = "КУПИТЬ  %d" % int(c.price)
 	var lvl := int(save.turbo)
+	up_lvl_lbl.text = "Уровень %d из 5" % lvl
+	up_bar.value = lvl / 5.0 * 100.0
+	var tank := 100.0 + 10.0 * (lvl - 1)
+	var use := 30.0 - 3.0 * (lvl - 1)
+	var reg := 6.0 + 1.5 * (lvl - 1)
+	up_info.text = "Бак: %d\nРасход: %.1f в секунду\nЗаряд: %.1f в секунду" % [int(tank), use, reg]
 	if lvl >= 5:
-		turbo_btn.text = "ТУРБО: максимальный уровень 5"
+		turbo_btn.text = "МАКСИМАЛЬНЫЙ УРОВЕНЬ"
 	else:
-		turbo_btn.text = "Улучшить ТУРБО: ур. %d → %d   (%d монет)" % [lvl, lvl + 1, 150 * lvl]
+		turbo_btn.text = "УЛУЧШИТЬ  %d монет" % (150 * lvl)
+	for i in track_btns.size():
+		_style_btn(track_btns[i], Color(0.0, 0.5, 0.7, 0.98) if i == int(save.theme) else Color(0.08, 0.1, 0.22, 0.95))
 	snd_btn.text = "Звук: вкл" if bool(save.sound) else "Звук: выкл"
 	gfx_btn.text = "Графика: высокая" if bool(save.hq) else "Графика: экономная"
 
@@ -1094,7 +1435,8 @@ func _toggle_gfx() -> void:
 
 func _show_menu(result: String) -> void:
 	running = false
-	menu_panel.visible = true
+	showroom = true
+	menu_root.visible = true
 	hud.visible = false
 	for it in traffic:
 		it.node.visible = false
@@ -1102,23 +1444,27 @@ func _show_menu(result: String) -> void:
 		it.node.visible = false
 	for s in streaks:
 		s.visible = false
-	player.position = Vector3(LANES[2], 0, 0)
+	player.position = Vector3(0, 0, 0)
 	player.rotation = Vector3.ZERO
 	shield_mi.visible = false
 	speed = 0.0
 	result_lbl.text = result
 	result_lbl.visible = result != ""
-	title_lbl.text = "АВАРИЯ!" if result != "" else "НЕОНОВАЯ ТРАССА"
-	_refresh_menu()
+	title_lbl.text = "АВАРИЯ!" if result != "" else "НЕОНОВАЯ\nТРАССА"
+	_set_tab("home")
 
 
 # ---------------------------------------------------------------- старт и финиш
 
 func _start() -> void:
 	_sfx("click")
+	showroom = false
 	view_car = int(save.car)
 	_build_player(view_car)
-	menu_panel.visible = false
+	menu_root.visible = false
+	showroom = false
+	camera.position = Vector3(0, 4.2, 8.5)
+	camera.rotation_degrees = Vector3(-17.0, 0.0, 0.0)
 	hud.visible = true
 	menu_msg.text = ""
 	running = true
@@ -1151,6 +1497,9 @@ func _crash() -> void:
 	flash.color = Color(1, 0.1, 0.05, 0.6)
 	_sfx("crash")
 	Input.vibrate_handheld(300)
+	burst.global_position = player.global_position + Vector3(0, 1.0, 0)
+	burst.restart()
+	burst.emitting = true
 	var bonus := int(score / 200.0)
 	save["coins"] = int(save.coins) + bonus
 	coins_run += bonus
@@ -1268,7 +1617,14 @@ func _spawn_traffic(item: Dictionary, z: float) -> void:
 	var color := Color.from_hsv(randf(), randf_range(0.5, 0.9), randf_range(0.55, 0.9))
 	if kind == "truck":
 		color = Color.from_hsv(randf(), 0.3, 0.55)
-	item.node.add_child(_make_vehicle(kind, color))
+	var tex := 0
+	if kind in RECOLOR_KINDS:
+		tex = randi() % TEX_FILES.size()
+	var mv: Node3D = _model_vehicle(str(d.model), tex)
+	if mv != null:
+		item.node.add_child(mv)
+	else:
+		item.node.add_child(_make_vehicle(kind, color))
 	item.kind = kind
 	item.w = d.w
 	item.l = d.l
@@ -1362,6 +1718,8 @@ func _process(delta: float) -> void:
 	_update_hud(delta)
 	_update_audio(delta)
 	_update_camera(delta)
+	for f in flames:
+		f.emitting = running and boosting
 
 
 func _drive(delta: float) -> void:
@@ -1410,7 +1768,7 @@ func _drive(delta: float) -> void:
 			node.position.x = clampf(float(item.base_x) + sin(float(item.phase) * 1.6) * 1.1, -5.4, 5.4)
 		var dx := absf(node.position.x - player.position.x)
 		var dz := absf(node.position.z)
-		if invuln_t <= 0.0 and dx < (float(item.w) + 1.8) * 0.5 - 0.05 and dz < (float(item.l) + 3.8) * 0.5 - 0.2:
+		if invuln_t <= 0.0 and dx < (float(item.w) + player_w) * 0.5 - 0.1 and dz < (float(item.l) + player_l) * 0.5 - 0.3:
 			if shield_t > 0.0:
 				shield_t = 0.0
 				invuln_t = 1.2
@@ -1481,6 +1839,16 @@ func _update_hud(delta: float) -> void:
 
 
 func _update_camera(delta: float) -> void:
+	if showroom:
+		showroom_t += delta
+		var a := sin(showroom_t * 0.45)
+		var goal := Vector3(sin(a) * 6.5, 2.3, cos(a) * 6.5)
+		camera.position = camera.position.lerp(goal, 3.0 * delta)
+		camera.look_at(Vector3(0, 0.8, 0))
+		camera.fov = lerpf(camera.fov, 55.0, 3.0 * delta)
+		camera.h_offset = 0.0
+		camera.v_offset = 0.0
+		return
 	camera.position.x = lerpf(camera.position.x, player.position.x * 0.6, 6.0 * delta)
 	var spd_fov := 66.0 + clampf(speed / 90.0, 0.0, 1.0) * 10.0
 	camera.fov = lerpf(camera.fov, spd_fov + (10.0 if boosting else 0.0), 4.0 * delta)
